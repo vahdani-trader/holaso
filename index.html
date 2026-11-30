@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ثبت مغازه هولاسو</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1d4ed8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--p:#1d4ed8;--pd:#1e3a8a;--bg:#f4f6f8;--t:#1e293b;--b:#e2e8f0}
+*{box-sizing:border-box;margin:0;padding:0;font-family:Vazirmatn,Tahoma,sans-serif}
+body{background:var(--bg);color:var(--t);padding-bottom:30px}
+header{background:var(--p);color:#fff;padding:14px 15px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10}
+header b{font-size:16px}
+.box{background:#fff;border:1px solid var(--b);border-radius:10px;margin:10px 12px;padding:12px;display:grid;gap:8px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--b);border-radius:8px;font-size:14px;background:#fff;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--p)}
+label{font-size:12px;color:#64748b}
+.btn{border:none;border-radius:8px;padding:12px;font-weight:bold;font-size:14px;cursor:pointer;background:var(--p);color:#fff;width:100%}
+.btn.s{background:#e2e8f0;color:var(--t)}
+.btn.g{background:#6d28d9}
+.row{display:flex;gap:8px}
+.row .btn{flex:1;padding:9px;font-size:13px}
+.card{border:1px solid var(--b);border-radius:10px;padding:10px;font-size:13px;line-height:1.9}
+.card a{color:var(--p);text-decoration:none;font-weight:bold}
+.mut{color:#64748b;font-size:12px}
+.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#1e293b;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header><b id="ttl">ثبت مغازه — هولاسو</b><span id="cnt" style="font-size:13px"></span></header>
+
+<div class="box">
+  <b id="ftitle">مغازه جدید</b>
+  <input id="visitor" placeholder="نام شما (ویزیتور)">
+  <input id="name" placeholder="نام مغازه *">
+  <input id="owner" placeholder="نام صاحب مغازه">
+  <input id="phone" type="tel" inputmode="tel" placeholder="شماره تماس">
+  <input id="addr" placeholder="آدرس (خیابان، کوچه، پلاک)">
+  <select id="type"><option>سوپرمارکت</option><option>قنادی</option><option>سایر</option></select>
+  <select id="result"><option>خرید کرد</option><option>علاقه‌مند</option><option>فکر می‌کند</option><option>علاقه ندارد</option><option>بسته بود</option></select>
+  <label>تاریخ ویزیت بعدی</label>
+  <input id="next" type="date">
+  <textarea id="note" rows="2" placeholder="توضیحات"></textarea>
+  <button class="btn s" onclick="gps()">📍 ثبت لوکیشن فعلی (GPS)</button>
+  <div class="mut" id="gs">لوکیشن هنوز ثبت نشده است. اگر نزنید، هنگام ذخیره خودکار گرفته می‌شود.</div>
+  <button class="btn" onclick="save()">ذخیره مغازه</button>
+</div>
+
+<div class="box">
+  <b>مغازه‌های ثبت‌شده</b>
+  <input id="q" placeholder="جستجوی نام، آدرس یا تلفن" oninput="render()">
+  <div id="list" style="display:grid;gap:8px"></div>
+  <button class="btn g" onclick="exportFile()">ارسال فایل به مدیر</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY = 'holaso-shops', VIS = 'holaso-visitor-name';
+let shops = []; try { shops = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { shops = []; }
+let geo = null, editId = null;
+const $ = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const digits = t => t.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const mapUrl = s => 'geo:' + s.lat + ',' + s.lng + '?q=' + s.lat + ',' + s.lng;
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(shops)); } catch (e) { toast('ذخیره نشد؛ حافظه گوشی پر است'); } };
+function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2400); }
+function geoText() { $('gs').textContent = geo ? 'لوکیشن ثبت شد (دقت حدود ' + Math.round(geo.acc) + ' متر)' : 'لوکیشن هنوز ثبت نشده است. اگر نزنید، هنگام ذخیره خودکار گرفته می‌شود.'; }
+function getPos() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('no gps'));
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), acc: p.coords.accuracy || 0 }),
+      rej, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+}
+async function gps() {
+  $('gs').textContent = 'در حال گرفتن لوکیشن...';
+  try { geo = await getPos(); geoText(); } catch (e) { $('gs').textContent = 'لوکیشن گرفته نشد؛ GPS و اجازه مرورگر را بررسی کنید.'; }
+}
+function reset() {
+  ['name', 'owner', 'phone', 'addr', 'next', 'note'].forEach(i => $(i).value = '');
+  $('type').selectedIndex = 0; $('result').selectedIndex = 0;
+  $('visitor').value = localStorage.getItem(VIS) || '';
+  geo = null; editId = null; $('ftitle').textContent = 'مغازه جدید'; geoText();
+}
+async function save() {
+  const name = $('name').value.trim();
+  if (!name) { toast('نام مغازه را بنویسید'); return; }
+  const visitor = $('visitor').value.trim();
+  if (visitor) localStorage.setItem(VIS, visitor);
+  const old = editId ? shops.find(x => x.id === editId) : null;
+  let pos = geo;
+  if (!pos && !(old && old.lat != null)) {
+    toast('در حال گرفتن لوکیشن...');
+    try { pos = await getPos(); } catch (e) { if (!confirm('لوکیشن گرفته نشد. بدون لوکیشن ذخیره شود؟')) return; }
+  }
+  const rec = {
+    id: old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    visitor, name, owner: $('owner').value.trim(), phone: digits($('phone').value.trim()),
+    address: $('addr').value.trim(), type: $('type').value, result: $('result').value,
+    next: $('next').value, note: $('note').value.trim(),
+    lat: pos ? pos.lat : (old ? old.lat : null), lng: pos ? pos.lng : (old ? old.lng : null),
+    acc: pos ? pos.acc : (old ? old.acc : null), at: old ? old.at : new Date().toISOString()
+  };
+  if (old) shops[shops.indexOf(old)] = rec; else shops.unshift(rec);
+  persist(); toast(rec.lat == null ? 'ذخیره شد (بدون لوکیشن)' : 'مغازه با لوکیشن ذخیره شد'); reset(); render();
+}
+function render() {
+  const q = $('q').value.trim();
+  $('cnt').textContent = shops.length + ' مغازه';
+  const list = shops.filter(s => !q || [s.name, s.owner, s.address, s.phone].join(' ').includes(q));
+  $('list').innerHTML = list.length ? list.map(s => '<div class="card"><b>' + esc(s.name) + '</b> — ' + esc(s.type) + ' | ' + esc(s.result) +
+    (s.owner ? '<br>صاحب: ' + esc(s.owner) : '') + (s.phone ? '<br><a href="tel:' + esc(s.phone) + '">' + esc(s.phone) + '</a>' : '') +
+    (s.address ? '<br>' + esc(s.address) : '') + (s.next ? '<br>ویزیت بعدی: ' + esc(s.next) : '') + (s.note ? '<br>' + esc(s.note) : '') +
+    '<br>' + (s.lat != null ? '<a href="' + mapUrl(s) + '">باز کردن روی نقشه (نشان)</a>' : '<span style="color:#ef4444">بدون لوکیشن</span>') +
+    '<div class="row" style="margin-top:6px"><button class="btn s" onclick="edit(\'' + s.id + '\')">ویرایش</button><button class="btn s" onclick="del(this,\'' + s.id + '\')">حذف</button></div></div>').join('')
+    : '<div class="mut" style="text-align:center;padding:16px">مغازه‌ای پیدا نشد.</div>';
+}
+function edit(id) {
+  const s = shops.find(x => x.id === id); if (!s) return;
+  reset(); editId = id; $('ftitle').textContent = 'ویرایش مغازه';
+  $('visitor').value = s.visitor || localStorage.getItem(VIS) || ''; $('name').value = s.name; $('owner').value = s.owner || '';
+  $('phone').value = s.phone || ''; $('addr').value = s.address || ''; $('type').value = s.type; $('result').value = s.result;
+  $('next').value = s.next || ''; $('note').value = s.note || '';
+  if (s.lat != null) $('gs').textContent = 'لوکیشن قبلی نگه داشته می‌شود؛ برای تغییر، دکمه GPS را بزنید.';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function del(btn, id) {
+  if (btn.dataset.a) { shops = shops.filter(x => x.id !== id); persist(); render(); toast('حذف شد'); return; }
+  btn.dataset.a = '1'; btn.textContent = 'مطمئنی؟ دوباره بزن'; btn.style.background = '#ef4444'; btn.style.color = '#fff';
+  setTimeout(() => { if (btn.isConnected) { delete btn.dataset.a; btn.textContent = 'حذف'; btn.style.background = ''; btn.style.color = ''; } }, 3000);
+}
+async function exportFile() {
+  if (!shops.length) { toast('هنوز مغازه‌ای ثبت نشده'); return; }
+  const v = localStorage.getItem(VIS) || '';
+  const data = { app: 'holaso-shops', version: 1, visitor: v, createdAt: new Date().toISOString(), shops };
+  const fname = 'holaso-shops-' + (v.replace(/[^\w\u0600-\u06FF]+/g, '-') || 'visitor') + '-' + new Date().toISOString().slice(0, 10) + '.json';
+  const file = new File([JSON.stringify(data)], fname, { type: 'application/json' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'مغازه‌های ثبت‌شده' }); return; } }
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000); toast('فایل دانلود شد');
+}
+reset(); render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
