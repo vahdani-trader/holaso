@@ -81,7 +81,11 @@ const $ = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const digits = t => t.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const mapUrl = s => 'https://neshan.org/maps/@' + s.lat + ',' + s.lng + ',17z';
+const mapUrl = s => {
+  return isIOS 
+    ? `neshan://?ll=${s.lat},${s.lng}` 
+    : `https://nshn.ir/?lat=${s.lat}&lng=${s.lng}`;
+};
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(shops)); } catch (e) { toast('ذخیره نشد؛ حافظه گوشی پر است'); } };
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2400); }
 function geoText() { $('gs').textContent = geo ? 'لوکیشن ثبت شد (دقت حدود ' + Math.round(geo.acc) + ' متر)' : 'لوکیشن هنوز ثبت نشده است. اگر نزنید، هنگام ذخیره خودکار گرفته می‌شود.'; }
