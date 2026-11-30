@@ -1,5 +1,5 @@
 // سرویس‌ورکر ویزیتور هولاسو — برای تغییر در فایل‌ها، شماره‌ی نسخه را بالا ببرید
-const CACHE = 'holaso-v3';
+const CACHE = 'holaso-v4';
 const ASSETS = ['./', './index.html', './shops.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
