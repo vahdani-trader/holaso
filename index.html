@@ -30,6 +30,14 @@ label{font-size:12px;color:#64748b}
 .toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#1e293b;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
 .toast.show{opacity:1}
 </style>
+<!-- اضافه کردن نقشه لیفلت -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  /* استایل برای کادر نقشه */
+  #map-container { display: none; margin-top: 10px; border-radius: 8px; overflow: hidden; border: 1px solid var(--b); }
+  #map { height: 250px; width: 100%; z-index: 1; }
+</style>
 </head>
 <body>
 <header><b id="ttl">ثبت مغازه — هولاسو</b><span id="cnt" style="font-size:13px"></span></header>
@@ -48,6 +56,10 @@ label{font-size:12px;color:#64748b}
   <textarea id="note" rows="2" placeholder="توضیحات"></textarea>
   <button class="btn s" onclick="gps()">📍 ثبت لوکیشن فعلی (GPS)</button>
   <div class="mut" id="gs">لوکیشن هنوز ثبت نشده است. اگر نزنید، هنگام ذخیره خودکار گرفته می‌شود.</div>
+  <div id="map-container">
+    <div class="mut" style="padding: 5px; text-align: center; background: #fff;">اگر پین دقیق نیست، آن را با انگشت روی در مغازه بکشید.</div>
+    <div id="map"></div>
+  </div>
   <button class="btn" onclick="save()">ذخیره مغازه</button>
 </div>
 
@@ -63,6 +75,8 @@ label{font-size:12px;color:#64748b}
 const KEY = 'holaso-shops', VIS = 'holaso-visitor-name';
 let shops = []; try { shops = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { shops = []; }
 let geo = null, editId = null;
+let map = null; 
+let marker = null;
 const $ = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const digits = t => t.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
@@ -79,23 +93,67 @@ function getPos() {
       rej, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   });
 }
+
+// تابع ساخت و نمایش نقشه
+function initMap(lat, lng) {
+  if (!map) {
+    $('map-container').style.display = 'block';
+    map = L.map('map').setView([lat, lng], 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
+      maxZoom: 19
+    }).addTo(map);
+    marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+    marker.on('dragend', function () {
+      const pos = marker.getLatLng();
+      geo = { lat: pos.lat, lng: pos.lng, acc: 0 }; 
+      geoText();
+    });
+  } else {
+    $('map-container').style.display = 'block';
+    map.setView([lat, lng], 16);
+    marker.setLatLng([lat, lng]);
+  }
+  // یک تایم اوت کوچک برای رفع باگ نمایش نقشه در تب‌های مخفی
+  setTimeout(() => { map.invalidateSize(); }, 100);
+}
+
 async function gps() {
   $('gs').textContent = 'در حال گرفتن لوکیشن...';
-  try { geo = await getPos(); geoText(); } catch (e) { $('gs').textContent = 'لوکیشن گرفته نشد؛ GPS و اجازه مرورگر را بررسی کنید.'; }
+  try { 
+    geo = await getPos(); 
+    geoText(); 
+    initMap(geo.lat, geo.lng); // نمایش نقشه بعد از گرفتن لوکیشن
+  } catch (e) { 
+    $('gs').textContent = 'لوکیشن گرفته نشد؛ GPS و اجازه مرورگر را بررسی کنید.'; 
+  }
 }
+
 function reset() {
   ['name', 'owner', 'phone', 'addr', 'next', 'note'].forEach(i => $(i).value = '');
   $('type').selectedIndex = 0; $('result').selectedIndex = 0;
   $('visitor').value = localStorage.getItem(VIS) || '';
   geo = null; editId = null; $('ftitle').textContent = 'مغازه جدید'; geoText();
+  
+  // بستن و پاک کردن نقشه
+  $('map-container').style.display = 'none';
+  if (map) { map.remove(); map = null; marker = null; }
 }
+
 async function save() {
   const name = $('name').value.trim();
   if (!name) { toast('نام مغازه را بنویسید'); return; }
   const visitor = $('visitor').value.trim();
   if (visitor) localStorage.setItem(VIS, visitor);
   const old = editId ? shops.find(x => x.id === editId) : null;
+  
   let pos = geo;
+  // اگر نقشه باز بود و کاربر پین را جابجا کرد، از آن مختصات استفاده کن
+  if (map && marker) {
+    const mPos = marker.getLatLng();
+    pos = { lat: mPos.lat, lng: mPos.lng, acc: geo ? geo.acc : 0 };
+  }
+
   if (!pos && !(old && old.lat != null)) {
     toast('در حال گرفتن لوکیشن...');
     try { pos = await getPos(); } catch (e) { if (!confirm('لوکیشن گرفته نشد. بدون لوکیشن ذخیره شود؟')) return; }
@@ -111,6 +169,7 @@ async function save() {
   if (old) shops[shops.indexOf(old)] = rec; else shops.unshift(rec);
   persist(); toast(rec.lat == null ? 'ذخیره شد (بدون لوکیشن)' : 'مغازه با لوکیشن ذخیره شد'); reset(); render();
 }
+
 function render() {
   const q = $('q').value.trim();
   $('cnt').textContent = shops.length + ' مغازه';
@@ -122,20 +181,28 @@ function render() {
     '<div class="row" style="margin-top:6px"><button class="btn s" onclick="edit(\'' + s.id + '\')">ویرایش</button><button class="btn s" onclick="del(this,\'' + s.id + '\')">حذف</button></div></div>').join('')
     : '<div class="mut" style="text-align:center;padding:16px">مغازه‌ای پیدا نشد.</div>';
 }
+
 function edit(id) {
   const s = shops.find(x => x.id === id); if (!s) return;
   reset(); editId = id; $('ftitle').textContent = 'ویرایش مغازه';
   $('visitor').value = s.visitor || localStorage.getItem(VIS) || ''; $('name').value = s.name; $('owner').value = s.owner || '';
   $('phone').value = s.phone || ''; $('addr').value = s.address || ''; $('type').value = s.type; $('result').value = s.result;
   $('next').value = s.next || ''; $('note').value = s.note || '';
-  if (s.lat != null) $('gs').textContent = 'لوکیشن قبلی نگه داشته می‌شود؛ برای تغییر، دکمه GPS را بزنید.';
+  
+  if (s.lat != null) {
+    $('gs').textContent = 'لوکیشن قبلی نگه داشته می‌شود؛ برای تغییر، دکمه GPS را بزنید.';
+    geo = { lat: s.lat, lng: s.lng, acc: s.acc || 0 };
+    initMap(geo.lat, geo.lng); // اگر مغازه لوکیشن داشت، نقشه را نشان بده
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
 function del(btn, id) {
   if (btn.dataset.a) { shops = shops.filter(x => x.id !== id); persist(); render(); toast('حذف شد'); return; }
   btn.dataset.a = '1'; btn.textContent = 'مطمئنی؟ دوباره بزن'; btn.style.background = '#ef4444'; btn.style.color = '#fff';
   setTimeout(() => { if (btn.isConnected) { delete btn.dataset.a; btn.textContent = 'حذف'; btn.style.background = ''; btn.style.color = ''; } }, 3000);
 }
+
 async function exportFile() {
   if (!shops.length) { toast('هنوز مغازه‌ای ثبت نشده'); return; }
   const v = localStorage.getItem(VIS) || '';
@@ -148,6 +215,7 @@ async function exportFile() {
   a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000); toast('فایل دانلود شد');
 }
+
 reset(); render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
