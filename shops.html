@@ -49,7 +49,11 @@ const KEY = 'holaso-manager-shops';
 let all = []; try { all = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { all = []; }
 const el = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const mapUrl = s => 'https://neshan.org/maps/@' + s.lat + ',' + s.lng + ',17z';
+const mapUrl = s => {
+  return isIOS 
+    ? `neshan://?ll=${s.lat},${s.lng}` 
+    : `https://nshn.ir/?lat=${s.lat}&lng=${s.lng}`;
+};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { alert('حافظه پر است'); } };
 
 async function addFiles(input) {
