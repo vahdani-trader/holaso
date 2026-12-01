@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مدیریت مغازه‌های هولاسو</title>
+<style>
+:root{--p:#1d4ed8;--pd:#1e3a8a;--bg:#f4f6f8;--t:#1e293b;--b:#e2e8f0}
+*{box-sizing:border-box;margin:0;padding:0;font-family:Vazirmatn,Tahoma,sans-serif}
+body{background:var(--bg);color:var(--t);padding-bottom:30px}
+header{background:var(--p);color:#fff;padding:14px 15px;font-weight:bold;font-size:16px}
+.box{background:#fff;border:1px solid var(--b);border-radius:10px;margin:10px 12px;padding:12px}
+.btn{border:none;border-radius:8px;padding:10px 12px;font-weight:bold;font-size:13px;cursor:pointer;background:var(--p);color:#fff}
+.btn.s{background:#e2e8f0;color:var(--t)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+input,select{padding:9px;border:1px solid var(--b);border-radius:8px;font-size:13px;flex:1;min-width:120px;background:#fff}
+.stats{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;margin-top:8px}
+.stats span{background:#eef2ff;border-radius:8px;padding:4px 10px}
+.card{border:1px solid var(--b);border-radius:10px;padding:10px;margin-top:8px;font-size:13px;line-height:1.9}
+.card a{color:var(--p);text-decoration:none;font-weight:bold}
+.mut{color:#64748b}
+.dt{border-collapse:collapse;font-size:12px;width:100%;margin-top:4px}.dt td,.dt th{border:1px solid var(--b);padding:4px;text-align:center}
+</style>
+</head>
+<body>
+<header>مدیریت مغازه‌های ثبت‌شده توسط ویزیتورها</header>
+
+<div class="box">
+  <div class="mut" style="font-size:13px;line-height:1.9">فایل‌هایی که ویزیتورها از برنامه فرستاده‌اند (با پسوند json) را انتخاب کنید. مغازه‌های تکراری خودکار یکی می‌شوند و داده‌ها روی همین دستگاه می‌مانند.</div>
+  <div class="row">
+    <button class="btn" onclick="document.getElementById('f').click()">افزودن فایل ویزیتور</button>
+    <button class="btn s" onclick="exportCsv()">خروجی اکسل (CSV)</button>
+    <button class="btn s" id="clr" onclick="clearAll()">پاک کردن همه</button>
+  </div>
+  <input type="file" id="f" accept=".json,application/json" multiple hidden onchange="addFiles(this)">
+  <div class="stats" id="stats"></div>
+  <div id="daily" style="overflow-x:auto;margin-top:8px"></div>
+</div>
+
+<div class="box">
+  <div class="row" style="margin-top:0">
+    <input id="q" placeholder="جستجوی نام، آدرس یا تلفن" oninput="render()">
+    <select id="fv" onchange="render()"><option value="">همه ویزیتورها</option></select>
+    <select id="fr" onchange="render()"><option value="">همه نتیجه‌ها</option><option>خرید کرد</option><option>سفارش داد</option><option>علاقه‌مند</option><option>فکر می‌کند</option><option>علاقه ندارد</option><option>بسته بود</option></select>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script>
+const KEY = 'holaso-manager-shops';
+let all = []; try { all = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { all = []; }
+const el = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const fmt = n => Number(n).toLocaleString('fa-IR');
+const sumSales = s => (s.sales || []).reduce((t, x) => t + (+x.v || 0), 0);
+const dist = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const dayKey = d => new Date(new Date(d) - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function dailyTable() {
+  if (!all.length) return '';
+  const days = [...Array(7)].map((_, i) => dayKey(Date.now() - i * 864e5));
+  const vis = [...new Set(all.map(s => s.visitor))];
+  const th = days.map(d => '<th>' + new Date(d + 'T12:00:00').toLocaleDateString('fa-IR', { month: 'numeric', day: 'numeric' }) + '</th>').join('');
+  const rows = vis.map(v => { const mine = all.filter(s => s.visitor === v); return '<tr><td>' + esc(v) + '</td>' + days.map(d => '<td>' + mine.filter(s => s.at && dayKey(s.at) === d).length + '</td>').join('') + '<td>' + fmt(mine.reduce((t, s) => t + sumSales(s), 0)) + '</td></tr>'; }).join('');
+  return '<div class="mut">مغازه‌های ثبت‌شده در ۷ روز اخیر (امروز در سمت راست)</div><table class="dt"><tr><th>ویزیتور</th>' + th + '<th>جمع فروش (تومان)</th></tr>' + rows + '</table>';
+}
+const mapUrl = s => {
+  return isIOS 
+    ? `neshan://?ll=${s.lat},${s.lng}` 
+    : `https://nshn.ir/?lat=${s.lat}&lng=${s.lng}`;
+};
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { alert('حافظه پر است'); } };
+
+async function addFiles(input) {
+  let added = 0, bad = 0, skipped = 0;
+  for (const file of input.files) {
+    try {
+      const d = JSON.parse(await file.text());
+      if (d.app !== 'holaso-shops' || !Array.isArray(d.shops)) { bad++; continue; }
+      for (const s of d.shops) {
+        s.visitor = s.visitor || d.visitor || 'نامشخص';
+        const i = all.findIndex(x => x.id === s.id);
+        if (i < 0) { const dup = s.lat != null && all.find(x => x.lat != null && String(x.name).trim() === String(s.name).trim() && dist(x, s) < 50); if (dup) skipped++; else { all.push(s); added++; } } else if (JSON.stringify(all[i]) !== JSON.stringify(s)) all[i] = s;
+      }
+    } catch (e) { bad++; }
+  }
+  input.value = ''; save(); render();
+  alert(added + ' مغازه جدید اضافه شد' + (skipped ? ' | ' + skipped + ' مغازه تکراری حذف شد' : '') + (bad ? ' | ' + bad + ' فایل نامعتبر بود' : ''));
+}
+
+function render() {
+  const q = el('q').value.trim(), fv = el('fv').value, fr = el('fr').value;
+  const vis = [...new Set(all.map(s => s.visitor))];
+  const cur = el('fv').value;
+  el('fv').innerHTML = '<option value="">همه ویزیتورها</option>' + vis.map(v => '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+  const list = all.filter(s => (!fv || s.visitor === fv) && (!fr || s.result === fr) &&
+    (!q || [s.name, s.owner, s.address, s.phone].join(' ').includes(q)))
+    .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  const by = {}; all.forEach(s => by[s.visitor] = (by[s.visitor] || 0) + 1);
+  el('stats').innerHTML = '<span>کل: ' + all.length + '</span>' + Object.keys(by).map(v => '<span>' + esc(v) + ': ' + by[v] + '</span>').join('') +
+    '<span>خرید کرده: ' + all.filter(s => s.result === 'خرید کرد' || s.result === 'سفارش داد').length + '</span>';
+  el('daily').innerHTML = dailyTable();
+  el('list').innerHTML = list.length ? list.map(s => '<div class="card"><b>' + esc(s.name) + '</b> — ' + esc(s.type) + ' | ' + esc(s.result) +
+    '<br><span class="mut">ویزیتور: ' + esc(s.visitor) + (s.at ? ' | ' + new Date(s.at).toLocaleDateString('fa-IR') : '') + '</span>' +
+    (s.owner ? '<br>صاحب: ' + esc(s.owner) : '') + (s.phone ? '<br><a href="tel:' + esc(s.phone) + '">' + esc(s.phone) + '</a>' : '') +
+    (s.address ? '<br>' + esc(s.address) : '') + (s.next ? '<br>ویزیت بعدی: ' + esc(s.next) : '') + (s.note ? '<br>' + esc(s.note) : '') + (s.sales && s.sales.length ? '<br>فروش: ' + fmt(sumSales(s)) + ' تومان (' + s.sales.length + ' ویزیت)' : '') +
+    '<br>' + (s.lat != null ? '<a href="' + mapUrl(s) + '" target="_blank" rel="noopener">باز کردن روی نقشه (نشان)</a> | <a href="https://www.google.com/maps?q=' + s.lat + ',' + s.lng + '" target="_blank" rel="noopener">گوگل</a> | <a href="#" onclick="copyLL(\'' + s.lat + ',' + s.lng + '\');return false">کپی مختصات</a>' : '<span style="color:#ef4444">بدون لوکیشن</span>') + '</div>').join('')
+    : '<div class="mut" style="text-align:center;padding:20px">هنوز مغازه‌ای نیست؛ فایل ویزیتورها را اضافه کنید.</div>';
+}
+
+function copyLL(t) {
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => alert('مختصات کپی شد: ' + t), () => prompt('مختصات:', t));
+  else prompt('مختصات:', t);
+}
+function exportCsv() {
+  if (!all.length) { alert('داده‌ای نیست'); return; }
+  const head = ['ویزیتور', 'نام مغازه', 'صاحب', 'تلفن', 'آدرس', 'نوع', 'نتیجه ویزیت', 'ویزیت بعدی', 'توضیحات', 'عرض', 'طول', 'لینک نقشه', 'تاریخ ثبت', 'جمع فروش (تومان)'];
+  const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const rows = all.map(s => [s.visitor, s.name, s.owner, s.phone, s.address, s.type, s.result, s.next, s.note, s.lat, s.lng, s.lat != null ? mapUrl(s) : '', s.at, sumSales(s)]);
+  const csv = '\ufeff' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'holaso-shops.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function clearAll() {
+  const b = el('clr');
+  if (b.dataset.a) { all = []; save(); render(); b.textContent = 'پاک کردن همه'; delete b.dataset.a; return; }
+  b.dataset.a = '1'; b.textContent = 'مطمئنی؟ دوباره بزن'; setTimeout(() => { delete b.dataset.a; b.textContent = 'پاک کردن همه'; }, 3000);
+}
+render();
+</script>
+</body>
+</html>
